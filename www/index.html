@@ -36,10 +36,17 @@
             <label>Cliente</label>
             <input type="text" id="ped-cliente" placeholder="Nombre del cliente" required />
           </div>
+
+          <!-- LISTA DINÁMICA DE PRODUCTOS -->
           <div class="form-group">
-            <label>Producto / Descripción</label>
-            <input type="text" id="ped-desc" placeholder="Ej. Tenis Nike talla 27, Blusa negra..." required />
+            <label>Productos del Pedido</label>
+            <div class="product-adder">
+              <input type="text" id="ped-item-input" placeholder="Ej. Tenis Nike talla 27..." />
+              <button type="button" id="btn-add-item" class="btn-add-gold" title="Agregar a la lista">+</button>
+            </div>
+            <ul id="ped-items-preview" class="product-draft-list"></ul>
           </div>
+
           <div class="form-row">
             <div class="form-group">
               <label>Fecha del Pedido</label>
