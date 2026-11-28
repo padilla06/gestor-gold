@@ -102,19 +102,21 @@ async function programarNotificacionPedido(pedido) {
   if (!LocalNotifications) return;
 
   try {
-    // Programar aviso 1 día antes a las 9:00 AM (o en 10 segundos si la fecha es hoy/mañana)
     const fechaEntrega = new Date(pedido.fechaEntrega + 'T09:00:00');
     const fechaAviso = new Date(fechaEntrega.getTime() - 24 * 60 * 60 * 1000);
     const ahora = new Date();
 
     const triggerDate = fechaAviso > ahora ? fechaAviso : new Date(ahora.getTime() + 10000);
+    const resumenProductos = Array.isArray(pedido.productos)
+      ? pedido.productos.join(', ')
+      : pedido.descripcion;
 
     await LocalNotifications.schedule({
       notifications: [
         {
           id: Math.floor(pedido.id % 2147483647),
           title: `Entrega próxima: ${pedido.cliente}`,
-          body: `Pedido: ${pedido.descripcion} — Fecha entrega: ${pedido.fechaEntrega}`,
+          body: `Artículos: ${resumenProductos} — Entrega: ${pedido.fechaEntrega}`,
           schedule: { at: triggerDate },
           smallIcon: 'ic_launcher'
         }
@@ -146,17 +148,67 @@ document.getElementById('btn-test-notif').addEventListener('click', async () => 
 });
 
 // =========================================================
-// MÓDULO 1: PEDIDOS
+// MÓDULO 1: PEDIDOS CON LISTA DE MÚLTIPLES PRODUCTOS
 // =========================================================
 const hoyISO = new Date().toISOString().split('T')[0];
 document.getElementById('ped-fecha-inicio').value = hoyISO;
 
+let productosBorrador = [];
+const inputProducto = document.getElementById('ped-item-input');
+const listaBorradorUI = document.getElementById('ped-items-preview');
+
+function renderProductosBorrador() {
+  listaBorradorUI.innerHTML = productosBorrador.map((prod, idx) => `
+    <li class="product-draft-item">
+      <span>${prod}</span>
+      <button type="button" class="btn-remove-draft" onclick="quitarProductoBorrador(${idx})">&times;</button>
+    </li>
+  `).join('');
+}
+
+window.quitarProductoBorrador = (index) => {
+  productosBorrador.splice(index, 1);
+  renderProductosBorrador();
+};
+
+function agregarProductoALista() {
+  const texto = inputProducto.value.trim();
+  if (!texto) return;
+  productosBorrador.push(texto);
+  inputProducto.value = '';
+  inputProducto.focus();
+  renderProductosBorrador();
+}
+
+document.getElementById('btn-add-item').addEventListener('click', agregarProductoALista);
+
+inputProducto.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    agregarProductoALista();
+  }
+});
+
 document.getElementById('form-pedido').addEventListener('submit', async (e) => {
   e.preventDefault();
+
+  // Si escribió algo en la caja y no presionó "+", lo agregamos automáticamente
+  const pendiente = inputProducto.value.trim();
+  if (pendiente) {
+    productosBorrador.push(pendiente);
+    inputProducto.value = '';
+  }
+
+  if (productosBorrador.length === 0) {
+    alert('Agrega al menos un producto al pedido.');
+    inputProducto.focus();
+    return;
+  }
+
   const pedido = {
     id: Date.now(),
     cliente: document.getElementById('ped-cliente').value.trim(),
-    descripcion: document.getElementById('ped-desc').value.trim(),
+    productos: [...productosBorrador],
     fechaInicio: document.getElementById('ped-fecha-inicio').value,
     fechaEntrega: document.getElementById('ped-fecha-entrega').value
   };
@@ -164,6 +216,8 @@ document.getElementById('form-pedido').addEventListener('submit', async (e) => {
   await dbPut('pedidos', pedido);
   await programarNotificacionPedido(pedido);
 
+  productosBorrador = [];
+  renderProductosBorrador();
   e.target.reset();
   document.getElementById('ped-fecha-inicio').value = hoyISO;
   renderPedidos();
@@ -191,14 +245,24 @@ async function renderPedidos() {
     else if (diffDias === 1) badgeHTML = `<span class="badge-urgent">Entrega MAÑANA</span>`;
     else if (diffDias < 0) badgeHTML = `<span class="badge-urgent">Vencido (${Math.abs(diffDias)}d)</span>`;
 
+    const listaItems = Array.isArray(p.productos)
+      ? p.productos
+      : [p.descripcion];
+
+    const productosHTML = `
+      <ul class="saved-products-list">
+        ${listaItems.map((item) => `<li>${item}</li>`).join('')}
+      </ul>
+    `;
+
     return `
       <div class="item-card">
         <div class="item-header">
           <div class="item-title">${p.cliente}</div>
           ${badgeHTML}
         </div>
+        ${productosHTML}
         <div class="item-meta">
-          <strong>Producto:</strong> ${p.descripcion}<br/>
           <strong>Pedido:</strong> ${p.fechaInicio} &nbsp;|&nbsp; <strong>Entrega:</strong> ${p.fechaEntrega}
         </div>
         <div class="item-actions">
@@ -373,11 +437,9 @@ let filtroCategoriaActual = 'Todas';
 function renderCategorias() {
   localStorage.setItem('gold_categorias', JSON.stringify(categorias));
 
-  // Llenar Select del formulario
   const select = document.getElementById('cat-select');
   select.innerHTML = categorias.map((cat) => `<option value="${cat}">${cat}</option>`).join('');
 
-  // Llenar Chips de filtro
   const chipsContainer = document.getElementById('chips-categorias');
   const todas = ['Todas', ...categorias];
   chipsContainer.innerHTML = todas.map((cat) => `
@@ -470,7 +532,6 @@ window.compartirCatalogo = async (id) => {
 
   const { Filesystem, Share } = getCapacitorPlugins();
 
-  // MODO NATIVO ANDROID (CAPACITOR)
   if (Filesystem && Share) {
     try {
       const safeName = cat.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -490,7 +551,6 @@ window.compartirCatalogo = async (id) => {
       alert('Error al compartir archivo: ' + err.message);
     }
   } else {
-    // FALLBACK SI SE PRUEBA EN NAVEGADOR WEB
     const byteCharacters = atob(cat.base64);
     const byteNumbers = new Array(byteCharacters.length);
     for (let i = 0; i < byteCharacters.length; i++) {
